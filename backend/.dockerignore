@@ -1,0 +1,21 @@
+# Docker build ignore for Insurance CRM Backend
+# Ensures local environment files and dependencies are never baked into image layers.
+
+.env
+.env.*
+!.env.example
+!.env.*.example
+!.env.staging.example
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+env/
+venv/
+*.sqlite3
+.git/
+.gitignore
+.coverage
+htmlcov/
+tests/

@@ -71,17 +71,22 @@ class TicketViewSet(ModelViewSet):
         # - UI uses ADJUSTMENT / CUSTOMER_ISSUE, while backend stores adjustment as CHANGES (+ a marker for customer issue).
         ticket_type_param = self.request.query_params.get("ticket_type")
         if ticket_type_param:
-            code = ticket_type_param.strip().upper()
-            if code == "CUSTOMER_ISSUE":
-                qs = qs.filter(ticket_type__in=["CHANGES", "ADJUSTMENT"]).filter(
-                    additional_notes__icontains="[Form: Customer Issue]"
-                )
-            elif code == "ADJUSTMENT":
-                qs = qs.filter(ticket_type__in=["CHANGES", "ADJUSTMENT"]).exclude(
-                    additional_notes__icontains="[Form: Customer Issue]"
-                )
+            raw_type = ticket_type_param.strip()
+            if "," in raw_type:
+                codes = [part.strip().upper() for part in raw_type.split(",") if part.strip()]
+                qs = qs.filter(ticket_type__in=codes)
             else:
-                qs = qs.filter(ticket_type=code)
+                code = raw_type.upper()
+                if code == "CUSTOMER_ISSUE":
+                    qs = qs.filter(ticket_type__in=["CHANGES", "ADJUSTMENT"]).filter(
+                        additional_notes__icontains="[Form: Customer Issue]"
+                    )
+                elif code == "ADJUSTMENT":
+                    qs = qs.filter(ticket_type__in=["CHANGES", "ADJUSTMENT"]).exclude(
+                        additional_notes__icontains="[Form: Customer Issue]"
+                    )
+                else:
+                    qs = qs.filter(ticket_type=code)
 
         reopen_flag = (self.request.query_params.get("reopen_reminder") or "").strip().lower()
         if reopen_flag in ("1", "true", "yes"):

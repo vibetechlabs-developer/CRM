@@ -29,6 +29,15 @@ def _get_whatsapp_api_version() -> str:
         return raw
     return f"v{raw}"
 
+def _get_whatsapp_api_base_url() -> str:
+    """
+    Return the WhatsApp API base URL.
+    Defaults to Meta's official API 'https://graph.facebook.com',
+    or can be overridden via settings.WHATSAPP_API_BASE_URL to an isolated mock endpoint.
+    """
+    raw = (getattr(settings, "WHATSAPP_API_BASE_URL", "") or "").strip()
+    return raw.rstrip("/") if raw else "https://graph.facebook.com"
+
 def send_whatsapp_message(to_number: str, message_body: str) -> dict:
     """
     Sends a WhatsApp text message using Meta Cloud API.
@@ -42,7 +51,8 @@ def send_whatsapp_message(to_number: str, message_body: str) -> dict:
         return {"error": "Missing WhatsApp credentials"}
         
     api_version = _get_whatsapp_api_version()
-    url = f"https://graph.facebook.com/{api_version}/{phone_id}/messages"
+    base_url = _get_whatsapp_api_base_url()
+    url = f"{base_url}/{api_version}/{phone_id}/messages"
     
     headers = {
         "Authorization": f"Bearer {token}",
@@ -102,7 +112,8 @@ def send_whatsapp_template_message(to_number: str, template_name: str, language_
         return {"error": "Missing WhatsApp credentials"}
         
     api_version = _get_whatsapp_api_version()
-    url = f"https://graph.facebook.com/{api_version}/{phone_id}/messages"
+    base_url = _get_whatsapp_api_base_url()
+    url = f"{base_url}/{api_version}/{phone_id}/messages"
     
     headers = {
         "Authorization": f"Bearer {token}",

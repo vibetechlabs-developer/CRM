@@ -103,9 +103,9 @@ const ChangesPipelineView = () => {
   const [pendingMove, setPendingMove] = useState<{ ticketId: string; fromStage: PipelineStage; toStage: PipelineStage } | null>(null);
 
   const { data: ticketsData, isLoading } = useQuery({
-      queryKey: ["tickets"],
+      queryKey: ["tickets", "changes"],
       queryFn: async () => {
-          return await fetchAllPages("/api/tickets/?ordering=-created_at");
+          return await fetchAllPages("/api/tickets/?ticket_type=CHANGES,ADJUSTMENT&ordering=-created_at");
       }
   });
 
@@ -127,11 +127,11 @@ const ChangesPipelineView = () => {
           return res.data;
       },
       onMutate: async ({ id, status }) => {
-          await queryClient.cancelQueries({ queryKey: ["tickets"] });
-          const previousTickets = queryClient.getQueryData(["tickets"]);
+          await queryClient.cancelQueries({ queryKey: ["tickets", "changes"] });
+          const previousTickets = queryClient.getQueryData(["tickets", "changes"]);
           
-          queryClient.setQueryData(["tickets"], (old: any) => {
-              if (!old) return old;
+          queryClient.setQueryData(["tickets", "changes"], (old: any) => {
+              if (!Array.isArray(old)) return old;
               return old.map((t: any) => 
                   String(t.id) === String(id) ? { ...t, status: status } : t
               );
@@ -141,7 +141,7 @@ const ChangesPipelineView = () => {
       },
       onError: (err, variables, context: any) => {
           if (context?.previousTickets) {
-              queryClient.setQueryData(["tickets"], context.previousTickets);
+              queryClient.setQueryData(["tickets", "changes"], context.previousTickets);
           }
       },
       onSettled: () => {

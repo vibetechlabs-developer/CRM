@@ -97,9 +97,9 @@ const RenewalPipelineView = () => {
   const [pendingMove, setPendingMove] = useState<{ ticketId: string; fromStage: PipelineStage; toStage: PipelineStage } | null>(null);
 
   const { data: ticketsData, isLoading } = useQuery({
-    queryKey: ["tickets"],
+    queryKey: ["tickets", "renewal"],
     queryFn: async () => {
-      return await fetchAllPages("/api/tickets/?ordering=-created_at");
+      return await fetchAllPages("/api/tickets/?ticket_type=RENEWAL&ordering=-created_at");
     },
   });
 
@@ -117,11 +117,11 @@ const RenewalPipelineView = () => {
       return res.data;
     },
     onMutate: async ({ id, status }) => {
-      await queryClient.cancelQueries({ queryKey: ["tickets"] });
-      const previousTickets = queryClient.getQueryData(["tickets"]);
+      await queryClient.cancelQueries({ queryKey: ["tickets", "renewal"] });
+      const previousTickets = queryClient.getQueryData(["tickets", "renewal"]);
 
-      queryClient.setQueryData(["tickets"], (old: any) => {
-        if (!old) return old;
+      queryClient.setQueryData(["tickets", "renewal"], (old: any) => {
+        if (!Array.isArray(old)) return old;
         return old.map((t: any) =>
           String(t.id) === String(id) ? { ...t, status: status } : t
         );
@@ -131,7 +131,7 @@ const RenewalPipelineView = () => {
     },
     onError: (_err, _variables, context: any) => {
       if (context?.previousTickets) {
-        queryClient.setQueryData(["tickets"], context.previousTickets);
+        queryClient.setQueryData(["tickets", "renewal"], context.previousTickets);
       }
     },
     onSettled: () => {

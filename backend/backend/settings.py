@@ -133,7 +133,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": (
         "rest_framework.permissions.IsAuthenticated",
     ),
-    "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
+    "DEFAULT_PAGINATION_CLASS": "common.pagination.OptionalPageSizePagination",
     "PAGE_SIZE": 10,
 }
 
@@ -253,10 +253,15 @@ X_FRAME_OPTIONS = os.environ.get("DJANGO_X_FRAME_OPTIONS", "DENY")
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
+# Rate limiting (django_ratelimit)
+# Defaults to True in all environments (production-safe). Only an explicit staging/loadtest override can disable it.
+RATELIMIT_ENABLE = _env_bool("DJANGO_RATELIMIT_ENABLE", default=True)
+
 # WhatsApp API
 WHATSAPP_ACCESS_TOKEN = os.environ.get("WHATSAPP_ACCESS_TOKEN")
 WHATSAPP_PHONE_NUMBER_ID = os.environ.get("WHATSAPP_PHONE_NUMBER_ID")
 WHATSAPP_VERIFY_TOKEN = os.environ.get("WHATSAPP_VERIFY_TOKEN", "crm_whatsapp_verify")
+WHATSAPP_API_BASE_URL = os.environ.get("WHATSAPP_API_BASE_URL", "https://graph.facebook.com")
 
 # Public frontend base URL used in outbound customer messages.
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:5173")
