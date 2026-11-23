@@ -128,7 +128,7 @@ const PipelineView = () => {
           const previousTickets = queryClient.getQueryData(["tickets", "project"]);
           
           queryClient.setQueryData(["tickets", "project"], (old: any) => {
-              if (!old) return old;
+              if (!Array.isArray(old)) return old;
               return old.map((t: any) => 
                   String(t.id) === String(id) ? { ...t, status: status } : t
               );

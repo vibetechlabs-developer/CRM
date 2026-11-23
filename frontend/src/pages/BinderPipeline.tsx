@@ -122,9 +122,7 @@ export default function BinderPipeline() {
     queryKey: ["binders"],
     queryFn: async () => {
       const cacheBust = `_ts=${Date.now()}`;
-      // Primary list route now returns the same full payload for all roles.
-      const response = await api.get(`/api/binders/?${cacheBust}`);
-      if (Array.isArray(response.data)) return response.data;
+      // Same full payload for every role; walk pages instead of stopping at the first 10.
       return await fetchAllPages(`/api/binders/?${cacheBust}`);
     },
   });
