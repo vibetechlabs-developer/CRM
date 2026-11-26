@@ -1,7 +1,8 @@
 """
 Safe Synthetic Data Teardown Tool for Insurance CRM.
 Enforces environment allowlisting, dry-run default, double confirmation,
-multi-attribute matching, exact synth_run_id scoping, and FK-ordered deletion.
+multi-attribute matching, exact synthetic_run scoping, and FK-ordered deletion.
+Safe to import helper functions without triggering environment guards.
 """
 import os
 import sys
@@ -12,53 +13,78 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 BACKEND_DIR = BASE_DIR / "backend"
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "backend.settings")
 import django
 django.setup()
 
-from scripts.safety_guards import assert_safe_test_environment
-assert_safe_test_environment(allow_local_disposable="--allow-local-disposable-db" in sys.argv)
-
 from django.db import transaction, connection
 from users.models import User
-from clients.models import Client
+from clients.models import Client, SyntheticRunRegistry
 from policies.models import Policy
 from tickets.models import Ticket, TicketActivity, Note, Notification, DiscardReopenReminderDismissal
+from scripts.safety_guards import assert_safe_test_environment
+
+
+def cleanup_registry_entry(synth_run_id: str, total_remaining: int) -> bool:
+    """
+    Cleans up SyntheticRunRegistry entry ONLY if total_remaining synthetic records is 0.
+    Preserves registry entry if records remain or on partial failure.
+    Returns True if deleted, False otherwise.
+    """
+    if total_remaining == 0:
+        if synth_run_id:
+            count, _ = SyntheticRunRegistry.objects.filter(synth_run_id=synth_run_id).delete()
+            return count > 0
+        else:
+            count, _ = SyntheticRunRegistry.objects.all().delete()
+            return count > 0
+    return False
+
+
+def escape_like(text: str) -> str:
+    """Escapes SQL LIKE wildcards (% and _) and the backslash escape character itself."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def get_selection_predicates(synth_run_id=""):
     """
     Returns SQL clauses and parameters ensuring that dry-run (audit)
     and commit (delete) use identical, multi-attribute selection logic.
-    Child records are never selected by broad prefix alone; they are strictly
-    scoped to tickets matching the exact synthetic run ID.
+    Guarantees full run ownership matching via exact synthetic_run filtering.
+    All SQL LIKE patterns strictly escape wildcards with ESCAPE '\\'.
+    Child records are strictly scoped to tickets matching the exact synthetic run ID.
     """
-    suffix = synth_run_id[-4:] if synth_run_id else ""
-
-    # Client predicate: multi-attribute (prefix + domain + name prefix)
-    client_like = f"CL-S{suffix}-%" if suffix else "CL-S%"
-    client_where = "client_id LIKE %s AND email LIKE '%%@synthetic-crm.test' AND first_name LIKE 'SYNTH\\_%%' ESCAPE '\\'"
-    client_params = [client_like]
-
-    # Policy predicate: multi-attribute (number prefix + exact synthetic provider)
-    policy_like = f"POL-S{suffix}-%" if suffix else "POL-S%"
-    policy_where = "policy_number LIKE %s AND provider = 'Synthetic Staging Underwriters Ltd'"
-    policy_params = [policy_like]
-
-    # Ticket predicate: must match number prefix AND details->>'synthetic_run'
     if synth_run_id:
-        ticket_where = "ticket_no LIKE 'INS-S%' AND details->>'synthetic_run' = %s"
+        # Client predicate: exact synthetic_run ownership + synthetic domain + first_name pattern
+        client_where = "synthetic_run = %s AND email LIKE '%%@synthetic-crm.test' ESCAPE '\\' AND first_name LIKE 'SYNTH\\_%%' ESCAPE '\\'"
+        client_params = [synth_run_id]
+
+        # Policy predicate: exact synthetic_run ownership + synthetic provider
+        policy_where = "synthetic_run = %s AND provider = 'Synthetic Staging Underwriters Ltd'"
+        policy_params = [synth_run_id]
+
+        # Ticket predicate: must match number prefix AND details->>'synthetic_run'
+        ticket_where = "ticket_no LIKE 'INS-S%%' ESCAPE '\\' AND details->>'synthetic_run' = %s"
         ticket_params = [synth_run_id]
     else:
-        ticket_where = "ticket_no LIKE 'INS-S%' AND details->>'synthetic_run' IS NOT NULL"
+        # Global Staging Cleanse (ALL synthetic runs)
+        client_where = "(synthetic_run IS NOT NULL OR client_id LIKE 'CL-S%%' ESCAPE '\\') AND email LIKE '%%@synthetic-crm.test' ESCAPE '\\' AND first_name LIKE 'SYNTH\\_%%' ESCAPE '\\'"
+        client_params = []
+
+        policy_where = "(synthetic_run IS NOT NULL OR policy_number LIKE 'POL-S%%' ESCAPE '\\') AND provider = 'Synthetic Staging Underwriters Ltd'"
+        policy_params = []
+
+        ticket_where = "ticket_no LIKE 'INS-S%%' ESCAPE '\\' AND details->>'synthetic_run' IS NOT NULL"
         ticket_params = []
 
     # Child ticket subquery
     ticket_subquery = f"(SELECT id FROM tickets_ticket WHERE {ticket_where})"
 
     # Agent predicate: multi-attribute (username pattern + synthetic email + LoadAgent name)
-    agent_where = "username LIKE 'agent\\_load\\_%%' ESCAPE '\\' AND email LIKE '%%@synthetic-crm.test' AND first_name = 'LoadAgent'"
+    agent_where = "username LIKE 'agent\\_load\\_%%' ESCAPE '\\' AND email LIKE '%%@synthetic-crm.test' ESCAPE '\\' AND first_name = 'LoadAgent'"
     agent_params = []
 
     return {
@@ -165,7 +191,10 @@ def audit_counts(synth_run_id=""):
     return counts
 
 
-def run_teardown(commit=False, synth_run_id="", purge_agents=False):
+def run_teardown(commit=False, synth_run_id="", purge_agents=False, allow_local_disposable=False):
+    # Enforce pre-flight safety sentinel before any database operations
+    assert_safe_test_environment(allow_local_disposable=allow_local_disposable)
+
     mode_str = "LIVE PURGE (COMMIT)" if commit else "DRY-RUN (NO DATA REMOVED)"
     print(f"\n========================================================")
     print(f"   INSURANCE CRM SYNTHETIC TEARDOWN: {mode_str}")
@@ -213,11 +242,11 @@ def run_teardown(commit=False, synth_run_id="", purge_agents=False):
             cursor.execute(f"DELETE FROM tickets_ticket WHERE {p['ticket_where']};", p['ticket_params'])
             del_tickets = cursor.rowcount
 
-            # 3. Purge Policies (Scoped to policy_number prefix + synthetic provider)
+            # 3. Purge Policies (Scoped to exact synthetic_run ownership + provider)
             cursor.execute(f"DELETE FROM policies_policy WHERE {p['policy_where']};", p['policy_params'])
             del_policies = cursor.rowcount
 
-            # 4. Purge Clients (Scoped to client_id prefix + synthetic domain + first_name pattern)
+            # 4. Purge Clients (Scoped to exact synthetic_run ownership + email domain + first_name)
             cursor.execute(f"DELETE FROM clients_client WHERE {p['client_where']};", p['client_params'])
             del_clients = cursor.rowcount
 
@@ -236,6 +265,20 @@ def run_teardown(commit=False, synth_run_id="", purge_agents=False):
     print("\nDeleted Summary:")
     print(f"  Dismissals: {del_dismissals:,} | Notifs: {del_notifs:,} | Notes: {del_notes:,} | Activities: {del_activities:,}")
     print(f"  Tickets: {del_tickets:,} | Policies: {del_policies:,} | Clients: {del_clients:,} | Agents: {del_agents:,}")
+
+    total_remaining = sum(val["synthetic"] for val in post_counts.values())
+    if synth_run_id:
+        if total_remaining == 0:
+            reg_deleted = cleanup_registry_entry(synth_run_id, total_remaining)
+            if reg_deleted:
+                print(f"[✓] Synthetic run registry entry for '{synth_run_id}' cleaned up.")
+        else:
+            print(f"[!] Warning: {total_remaining} synthetic records remain for '{synth_run_id}'. SyntheticRunRegistry entry preserved for audit/investigation.")
+    else:
+        if total_remaining == 0:
+            reg_deleted = cleanup_registry_entry("", total_remaining)
+            print(f"[✓] All Synthetic run registry entries cleaned up.")
+
     print("[SUCCESS] Teardown finished safely. Zero unrelated or baseline records affected.")
 
 
@@ -246,4 +289,10 @@ if __name__ == "__main__":
     parser.add_argument("--purge-agents", action="store_true", help="Include virtual agent accounts in deletion")
     parser.add_argument("--allow-local-disposable-db", action="store_true", help="Allow local disposable DB")
     args = parser.parse_args()
-    run_teardown(commit=args.commit, synth_run_id=args.synth_run_id, purge_agents=args.purge_agents)
+    assert_safe_test_environment(allow_local_disposable=args.allow_local_disposable_db)
+    run_teardown(
+        commit=args.commit,
+        synth_run_id=args.synth_run_id,
+        purge_agents=args.purge_agents,
+        allow_local_disposable=args.allow_local_disposable_db,
+    )

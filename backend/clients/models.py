@@ -21,6 +21,9 @@ class Client(models.Model):
 
     last_interaction_date = models.DateTimeField(null=True, blank=True)
 
+    # Synthetic Load Testing Run Isolation (Null for real/production records)
+    synthetic_run = models.CharField(max_length=64, null=True, blank=True, db_index=True)
+
     def save(self, *args, **kwargs):
         if not self.client_id:
             self.client_id = f"CL-{uuid.uuid4().hex[:6].upper()}"
@@ -33,3 +36,20 @@ class Client(models.Model):
 
     def __str__(self):
         return self.full_name
+
+
+class SyntheticRunRegistry(models.Model):
+    """
+    Dedicated registry for synthetic test runs.
+    Enforces database-level collision-free allocation of run tags across all synthetic runs.
+    """
+    synth_run_id = models.CharField(max_length=64, unique=True)
+    run_tag = models.CharField(max_length=8, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Synthetic Run Registry"
+        verbose_name_plural = "Synthetic Run Registries"
+
+    def __str__(self):
+        return f"{self.synth_run_id} ({self.run_tag})"

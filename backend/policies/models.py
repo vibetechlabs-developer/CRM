@@ -46,6 +46,9 @@ class Policy(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
 
+    # Synthetic Load Testing Run Isolation (Null for real/production records)
+    synthetic_run = models.CharField(max_length=64, null=True, blank=True, db_index=True)
+
     def __str__(self):
         return self.policy_number
 
