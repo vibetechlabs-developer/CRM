@@ -36,7 +36,7 @@ class Ticket(models.Model):
         ("MANUAL", "Manual Entry"),
     ]
 
-    request_reason = models.CharField(max_length=32, blank=True, default="", db_index=True)
+    request_reason = models.CharField(max_length=32, blank=True, default="", db_default="", db_index=True)
     public_form = models.BooleanField(default=False)
     form_reference = models.CharField(max_length=255, blank=True, null=True)
     form_phone = models.CharField(max_length=12, blank=True, default="")
