@@ -8,6 +8,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils.dateparse import parse_date
 from django_ratelimit.decorators import ratelimit
 import logging
+from uuid import uuid4
 
 from common.wa_phone import link_phone, wa_phone
 from clients.models import Client
@@ -728,8 +729,9 @@ def submit_typed_form(request, form_reason=None):
         }, status=status.HTTP_201_CREATED)
 
     except Exception:
-        logger.exception("submit_typed_form failed")
+        error_ref = uuid4().hex[:12]
+        logger.exception("submit_typed_form failed (reference %s)", error_ref)
         return Response(
-            {'error': 'An internal error occurred while submitting the form.'},
+            {'error': f'An internal error occurred while submitting the form. Reference: {error_ref}'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )

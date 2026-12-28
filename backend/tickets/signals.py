@@ -36,43 +36,48 @@ def handle_ticket_post_save(sender, instance, created, **kwargs):
               and (kwargs.get("update_fields") is None or "status" in kwargs["update_fields"])):
             enqueue_event(instance, "request.closed")
 
-    if created:
-        # Log activity
-        TicketActivity.objects.create(
-            ticket=instance,
-            message="Ticket created.",
-        )
+    if created and instance.public_form:
+        # A customer submission must not fail because assignment or an admin
+        # notification fails. Run these only after the ticket and outbox commit.
+        ticket_id = instance.pk
+        transaction.on_commit(lambda: _finish_public_ticket(ticket_id), robust=True)
+    elif created:
+        _record_created_ticket(instance)
 
-        # Run auto assignment if no agent assigned
-        if not instance.assigned_to:
-            auto_assign_ticket(instance)
-
-        # Notify all admins
-        admin_ids = list(User.objects.filter(role="ADMIN").values_list("id", flat=True))
-        Notification.objects.bulk_create(
-            [
-                Notification(
-                    user_id=admin_id,
-                    ticket=instance,
-                    message=f"New ticket created: {instance.ticket_no}",
-                )
-                for admin_id in admin_ids
-            ]
-        )
-
-    # ------------------------------------------------------------------
-    # WhatsApp notifications — dispatched OUTSIDE the DB transaction.
-    #
-    # Why: send_whatsapp_message() makes an HTTP request. If it hangs or
-    # is slow it would hold the DB transaction open, exhausting the
-    # connection pool. Using transaction.on_commit() guarantees the DB
-    # write is fully committed before we touch the network. A daemon
-    # thread then handles the call so the request/response cycle is not
-    # blocked at all.
-    # ------------------------------------------------------------------
+    # WhatsApp notifications are dispatched after commit.
     from django.conf import settings
     if not (instance.public_form and settings.WA_WEBHOOK_URL and settings.WA_WEBHOOK_SECRET):
         _schedule_whatsapp_notification(instance, created)
+
+
+def _record_created_ticket(instance):
+    TicketActivity.objects.create(ticket=instance, message="Ticket created.")
+    if not instance.assigned_to:
+        auto_assign_ticket(instance)
+    _notify_admins_of_creation(instance)
+
+
+def _finish_public_ticket(ticket_id):
+    instance = Ticket.objects.get(pk=ticket_id)
+    for step in (
+        lambda: TicketActivity.objects.create(ticket=instance, message="Ticket created."),
+        lambda: auto_assign_ticket(instance) if not instance.assigned_to_id else None,
+        lambda: _notify_admins_of_creation(instance),
+    ):
+        try:
+            with transaction.atomic():
+                step()
+        except Exception:
+            logger.exception("Post-creation work failed for ticket %s", ticket_id)
+
+
+def _notify_admins_of_creation(instance):
+    admin_ids = list(User.objects.filter(role="ADMIN").values_list("id", flat=True))
+    Notification.objects.bulk_create([
+        Notification(user_id=admin_id, ticket=instance,
+                     message=f"New ticket created: {instance.ticket_no}")
+        for admin_id in admin_ids
+    ])
 
 
 def _schedule_whatsapp_notification(instance, created):
