@@ -10,14 +10,15 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         today = timezone.localdate()
         now = timezone.now()
-        updated = (
-            Ticket.objects.filter(
-                ticket_type="RENEWAL",
-                renewal_date__lt=today,
-            )
-            .exclude(status="DISCARDED")
-            .update(status="DISCARDED", discarded_at=now)
-        )
+        overdue = Ticket.objects.filter(
+            ticket_type="RENEWAL", renewal_date__lt=today,
+        ).exclude(status="DISCARDED")
+        # Public tickets must pass through save() to enqueue the close event.
+        updated = overdue.filter(public_form=False).update(status="DISCARDED", discarded_at=now)
+        for ticket in overdue.filter(public_form=True).iterator():
+            ticket.status = "DISCARDED"
+            ticket.save(update_fields=["status", "discarded_at"])
+            updated += 1
         self.stdout.write(
             self.style.SUCCESS(
                 f"Discarded {updated} overdue renewal ticket(s)."

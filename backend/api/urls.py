@@ -1,6 +1,7 @@
 from django.urls import path, include
 from api.auth_views import CookieTokenObtainPairView, CookieTokenRefreshView, LogoutView, CsrfTokenView
 
+from tickets.inbox import open_request
 from rest_framework.routers import DefaultRouter
 from clients.views import ClientViewSet
 from policies.views import PolicyViewSet
@@ -23,6 +24,7 @@ router.register(r'notifications', NotificationViewSet, basename="notifications")
 router.register(r'binders', BinderViewSet, basename="binders")
 
 urlpatterns = [
+    path("wa/open-request", open_request, name="wa-open-request"),
 
     path("auth/login/", CookieTokenObtainPairView.as_view(), name="login"),
     path("auth/refresh/", CookieTokenRefreshView.as_view(), name="token_refresh"),

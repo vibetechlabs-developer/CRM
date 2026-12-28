@@ -1,3 +1,4 @@
+import { getWaFormContext } from "@/lib/waForm";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -32,7 +33,7 @@ const UrgentForm = () => {
       first_name: "",
       last_name: "",
       occupation: "",
-      phone: "",
+      phone: getWaFormContext().formattedPhone,
       email: "",
       street_address: "",
       street_address_line_2: "",
@@ -52,6 +53,7 @@ const UrgentForm = () => {
       await ensureCsrfCookie();
       const isCrm = window.location.pathname.startsWith("/crm/");
       const payload: any = {
+        ...getWaFormContext().payload,
         ...data,
         ...(isCrm ? { source_override: "MANUAL" } : {}),
       };

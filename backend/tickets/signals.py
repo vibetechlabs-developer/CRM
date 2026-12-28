@@ -25,6 +25,17 @@ logger = logging.getLogger(__name__)
 @receiver(post_save, sender=Ticket)
 def handle_ticket_post_save(sender, instance, created, **kwargs):
 
+    from .inbox import enqueue_event, TERMINAL
+    if instance.public_form:
+        if created:
+            enqueue_event(instance, "request.created")
+            if instance.status in TERMINAL:
+                enqueue_event(instance, "request.closed")
+        elif (getattr(instance, "_old_status", None) not in TERMINAL
+              and instance.status in TERMINAL
+              and (kwargs.get("update_fields") is None or "status" in kwargs["update_fields"])):
+            enqueue_event(instance, "request.closed")
+
     if created:
         # Log activity
         TicketActivity.objects.create(
@@ -59,7 +70,9 @@ def handle_ticket_post_save(sender, instance, created, **kwargs):
     # thread then handles the call so the request/response cycle is not
     # blocked at all.
     # ------------------------------------------------------------------
-    _schedule_whatsapp_notification(instance, created)
+    from django.conf import settings
+    if not (instance.public_form and settings.WA_WEBHOOK_URL and settings.WA_WEBHOOK_SECRET):
+        _schedule_whatsapp_notification(instance, created)
 
 
 def _schedule_whatsapp_notification(instance, created):

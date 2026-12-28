@@ -1,3 +1,4 @@
+import { getWaFormContext } from "@/lib/waForm";
 import { useState, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -34,7 +35,7 @@ const NewBusinessForm = () => {
       first_name: "",
       last_name: "",
       occupation: "",
-      phone: "",
+      phone: getWaFormContext().formattedPhone,
       email: "",
       street_address: "",
       street_address_line_2: "",
@@ -70,7 +71,7 @@ const NewBusinessForm = () => {
     setIsSubmitting(true);
     try {
       await ensureCsrfCookie();
-      const response = await api.post("/api/forms/new-business/", data);
+      const response = await api.post("/api/forms/new-business/", { ...data, ...getWaFormContext().payload, ...(isCrmPage ? { source_override: "MANUAL" } : {}) });
       
       if (response.data.success) {
         setTicketNo(response.data.ticket_no);

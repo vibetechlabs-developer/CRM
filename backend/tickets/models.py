@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from django.db import IntegrityError, models, router, transaction
 from django.utils import timezone
 from clients.models import Client
@@ -34,6 +35,11 @@ class Ticket(models.Model):
         ("WEB", "Website"),
         ("MANUAL", "Manual Entry"),
     ]
+
+    request_reason = models.CharField(max_length=32, blank=True, default="", db_index=True)
+    public_form = models.BooleanField(default=False)
+    form_reference = models.CharField(max_length=255, blank=True, null=True)
+    form_phone = models.CharField(max_length=12, blank=True, default="")
 
     ticket_no = models.CharField(max_length=20, unique=True)
 
@@ -106,6 +112,11 @@ class Ticket(models.Model):
         WhatsApp notifications are dispatched via post_save signal + transaction.on_commit
         so they never block the DB transaction (see tickets/signals.py).
         """
+        if not self.request_reason:
+            self.request_reason = {"NEW": "new_insurance", "RENEWAL": "renewal",
+                                   "CHANGES": "address_change"}.get(self.ticket_type, "")
+            if kwargs.get("update_fields") is not None:
+                kwargs["update_fields"] = set(kwargs["update_fields"]) | {"request_reason"}
         is_new = self.pk is None
         old_status = None
         if not is_new:
@@ -145,7 +156,10 @@ class Ticket(models.Model):
         elif self.status != "DISCARDED" and not is_new and old_status == "DISCARDED":
             self.discarded_at = None
 
-        result = super().save(*args, **kwargs)
+        # Persist the public ticket and its outbox event in one transaction.
+        scope = transaction.atomic(using=kwargs.get("using")) if self.public_form else nullcontext()
+        with scope:
+            result = super().save(*args, **kwargs)
 
         # Email notifications are handled here. WhatsApp is handled via post_save signal.
         self._trigger_email_notifications(is_new, old_status)
@@ -309,3 +323,17 @@ class Binder(models.Model):
 
     def __str__(self):
         return f"Binder {self.id} - {self.client_name}"
+
+
+class InboxEvent(models.Model):
+    """Durable, signed delivery outbox. A worker retries pending events."""
+    ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="inbox_events")
+    event = models.CharField(max_length=32)
+    body = models.TextField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    next_attempt_at = models.DateTimeField(db_index=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    failed_at = models.DateTimeField(null=True, blank=True)
+    lease_until = models.DateTimeField(null=True, blank=True)
+    lease_token = models.CharField(max_length=32, blank=True, default="")

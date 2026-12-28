@@ -1,3 +1,4 @@
+import { getWaFormContext } from "@/lib/waForm";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -39,7 +40,7 @@ const RenewalRequestForm = () => {
       first_name: "",
       last_name: "",
       occupation: "",
-      phone: "",
+      phone: getWaFormContext().formattedPhone,
       email: "",
       company_name: "",
       street_address: "",
@@ -62,6 +63,7 @@ const RenewalRequestForm = () => {
       await ensureCsrfCookie();
       const isCrm = window.location.pathname.startsWith("/crm/");
       const payload = {
+        ...getWaFormContext().payload,
         first_name: data.first_name,
         last_name: data.last_name,
         occupation: data.occupation,

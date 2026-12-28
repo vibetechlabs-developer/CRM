@@ -1,3 +1,4 @@
+import { getWaFormContext } from "@/lib/waForm";
 import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -52,7 +53,7 @@ const PolicyChangeForm = () => {
       last_name: "",
       policy_number: "",
       email: "",
-      phone: "",
+      phone: getWaFormContext().formattedPhone,
       what_changes: [],
       effective_date_of_change: "",
       driving_license_number: "",
@@ -121,6 +122,7 @@ const PolicyChangeForm = () => {
       await ensureCsrfCookie();
       const isCrm = window.location.pathname.startsWith("/crm/");
       const payload = {
+        ...getWaFormContext().payload,
         first_name: data.first_name,
         last_name: data.last_name,
         policy_number: data.policy_number,

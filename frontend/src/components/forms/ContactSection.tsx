@@ -1,3 +1,4 @@
+import { getWaFormContext } from "@/lib/waForm";
  
 import { Control } from "react-hook-form";
 import { FormField, FormItem, FormLabel, FormControl, FormMessage } from "@/components/ui/form";
@@ -83,6 +84,7 @@ export function ContactSection({
                   <Input 
                     placeholder="(000) 000-0000" 
                     {...field} 
+                    readOnly={Boolean(getWaFormContext().formattedPhone)}
                     onChange={(e) => field.onChange(formatPhoneNumber(e.target.value))}
                   />
                 </FormControl>

@@ -9,6 +9,7 @@ from django.utils.dateparse import parse_date
 from django_ratelimit.decorators import ratelimit
 import logging
 
+from common.wa_phone import link_phone, wa_phone
 from clients.models import Client
 from tickets.models import Ticket
 
@@ -35,6 +36,7 @@ _TYPED_FORM_PASSTHROUGH_EXCLUDE = frozenset({
     "renewal_date",
     "source_override",
     "csrfmiddlewaretoken",
+    "wa_phone", "ref", "src",
 })
 
 
@@ -50,6 +52,27 @@ def _clean_str(value):
 def _safe_get_text(data, key, default=""):
     """Safely read any payload field as text, even when frontend sends numbers."""
     return _clean_str(data.get(key, default))
+
+
+def _form_link(data, phone, public):
+    """Use the link number for both the client and the event snapshot."""
+    if not public:
+        return phone, None
+    raw = _safe_get_text(data, "wa_phone")
+    raw_reference = data.get("ref")
+    reference = str(raw_reference) if raw_reference is not None and raw_reference != "" else None
+    if reference and len(reference) > 255:
+        raise ValueError("Reference is too long")
+    if raw:
+        digits = link_phone(raw)
+        if not digits:
+            raise ValueError("Invalid link phone")
+        phone = f"({digits[:3]}) {digits[3:6]}-{digits[6:]}"
+    return phone, reference
+
+
+def _link_error():
+    return Response({"success": False, "field_errors": {"phone": ["Invalid form link"]}}, status=400)
 
 
 @ratelimit(key="ip", rate="10/m", method="POST", block=True)
@@ -80,6 +103,13 @@ def submit_insurance_form(request):
         last_name = _safe_get_text(data, 'last_name')
         email = _safe_get_text(data, 'email').lower()
         phone = _safe_get_text(data, 'phone')
+        public = request.path in {"/api/forms/new-business/", "/api/forms/urgent/"} and (
+            _safe_get_text(data, "source_override").upper() != "MANUAL" or not request.user.is_authenticated
+        )
+        try:
+            phone, form_ref = _form_link(data, phone, public)
+        except ValueError:
+            return _link_error()
         address = _safe_get_text(data, 'address')
         occupation = _safe_get_text(data, 'occupation')
         street_address = _safe_get_text(data, 'street_address')
@@ -289,7 +319,7 @@ def submit_insurance_form(request):
         #
         # CRM forms may submit from the logged-in UI but still fail cookie auth in some
         # deployments, so we also accept an explicit override from the frontend.
-        source = 'MANUAL' if request.user.is_authenticated else 'WEB'
+        source = 'WEB' if public else ('MANUAL' if request.user.is_authenticated else 'WEB')
         source_override = _safe_get_text(data, "source_override", "").upper()
         # Safety: ignore source_override from unauthenticated public callers.
         if request.user.is_authenticated and source_override in {"MANUAL", "WEB"}:
@@ -304,7 +334,11 @@ def submit_insurance_form(request):
             insurance_type=insurance_type or 'Auto Insurance',
             details=details_dict,
             additional_notes=additional_details,
-            source=source
+            source=source,
+            request_reason="new_insurance",
+            public_form=public,
+            form_reference=form_ref,
+            form_phone=(wa_phone(phone) or "") if public else "",
         )
         
         return Response({
@@ -336,7 +370,7 @@ def submit_renewal_form(request):
     if hasattr(request.data, "_mutable"):
         request.data._mutable = True
     request.data["ticket_type"] = "RENEWAL"
-    return submit_typed_form(request)
+    return submit_typed_form(request, "renewal")
 
 
 @ratelimit(key="ip", rate="10/m", method="POST", block=True)
@@ -350,7 +384,7 @@ def submit_changes_form(request):
     if hasattr(request.data, "_mutable"):
         request.data._mutable = True
     request.data["ticket_type"] = "CHANGES"
-    return submit_typed_form(request)
+    return submit_typed_form(request, "address_change")
 
 
 @ratelimit(key="ip", rate="10/m", method="POST", block=True)
@@ -364,7 +398,7 @@ def submit_cancellation_form(request):
     if hasattr(request.data, "_mutable"):
         request.data._mutable = True
     request.data["ticket_type"] = "CANCELLATION"
-    return submit_typed_form(request)
+    return submit_typed_form(request, "cancellation")
 
 
 @ratelimit(key="ip", rate="10/m", method="POST", block=True)
@@ -382,7 +416,7 @@ def submit_customer_issue_form(request):
     request.data["additional_details"] = (
         _safe_get_text(request.data, "additional_details") + "\n[Form: Customer Issue]"
     ).strip()
-    return submit_typed_form(request)
+    return submit_typed_form(request, "customer_issue")
 
 
 @ratelimit(key="ip", rate="10/m", method="POST", block=True)
@@ -408,6 +442,11 @@ def submit_urgent_form(request):
         last_name = _safe_get_text(data, 'last_name')
         email = _safe_get_text(data, 'email').lower()
         phone = _safe_get_text(data, 'phone')
+        public = _safe_get_text(data, "source_override").upper() != "MANUAL" or not request.user.is_authenticated
+        try:
+            phone, form_ref = _form_link(data, phone, public)
+        except ValueError:
+            return _link_error()
         occupation = _safe_get_text(data, 'occupation')
 
         street_address = _safe_get_text(data, 'street_address')
@@ -500,7 +539,7 @@ def submit_urgent_form(request):
         if additional_details:
             details_dict["Additional Details"] = additional_details
 
-        source = 'MANUAL' if request.user.is_authenticated else 'WEB'
+        source = 'WEB' if public else ('MANUAL' if request.user.is_authenticated else 'WEB')
         source_override = _safe_get_text(data, "source_override", "").upper()
         if request.user.is_authenticated and source_override in {"MANUAL", "WEB"}:
             source = source_override
@@ -518,6 +557,10 @@ def submit_urgent_form(request):
             details=details_dict,
             additional_notes=notes_combined.strip(),
             source=source,
+            request_reason="urgent_request",
+            public_form=public,
+            form_reference=form_ref,
+            form_phone=(wa_phone(phone) or "") if public else "",
         )
 
         return Response({
@@ -535,7 +578,7 @@ def submit_urgent_form(request):
         )
 
 
-def submit_typed_form(request):
+def submit_typed_form(request, form_reason=None):
     """
     Shared handler for the typed forms above.
     Accepts same payload as submit_insurance_form plus 'ticket_type'.
@@ -559,6 +602,13 @@ def submit_typed_form(request):
         last_name = _safe_get_text(data, 'last_name')
         email = _safe_get_text(data, 'email').lower()
         phone = _safe_get_text(data, 'phone')
+        public = bool(form_reason in {"renewal", "address_change"}) and (
+            _safe_get_text(data, "source_override").upper() != "MANUAL" or not request.user.is_authenticated
+        )
+        try:
+            phone, form_ref = _form_link(data, phone, public)
+        except ValueError:
+            return _link_error()
         occupation = _safe_get_text(data, 'occupation')
 
         # Address lines
@@ -636,7 +686,7 @@ def submit_typed_form(request):
             details_dict[k] = _safe_get_text(data, k)
 
         # Determine source based on authentication; allow `source_override` hint from frontend.
-        source = 'MANUAL' if request.user.is_authenticated else 'WEB'
+        source = 'WEB' if public else ('MANUAL' if request.user.is_authenticated else 'WEB')
         source_override = _safe_get_text(data, "source_override", "").upper()
         # Safety: ignore source_override from unauthenticated public callers.
         if request.user.is_authenticated and source_override in {"MANUAL", "WEB"}:
@@ -663,6 +713,10 @@ def submit_typed_form(request):
             additional_notes=additional_details,
             source=source,
             renewal_date=renewal_date,
+            request_reason=form_reason or "",
+            public_form=public,
+            form_reference=form_ref,
+            form_phone=(wa_phone(phone) or "") if public else "",
         )
 
         return Response({

@@ -17,7 +17,8 @@ class TicketSerializer(serializers.ModelSerializer):
     class Meta:
         model = Ticket
         fields = '__all__'
-        read_only_fields = ['ticket_no', 'discarded_at']
+        read_only_fields = ['ticket_no', 'discarded_at', 'request_reason',
+                            'public_form', 'form_reference', 'form_phone']
 
     def get_assigned_to_name(self, obj):
         """Return the full name of the assigned agent, or username if name is not available"""

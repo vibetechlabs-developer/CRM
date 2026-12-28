@@ -11,6 +11,7 @@ class Client(models.Model):
 
     email = models.EmailField()
     phone = models.CharField(max_length=15)
+    phone_last10 = models.CharField(max_length=10, blank=True, default="", db_index=True, editable=False)
 
     occupation = models.CharField(max_length=120, blank=True)
 
@@ -25,6 +26,10 @@ class Client(models.Model):
     synthetic_run = models.CharField(max_length=64, null=True, blank=True, db_index=True)
 
     def save(self, *args, **kwargs):
+        from common.wa_phone import last_ten
+        self.phone_last10 = last_ten(self.phone)
+        if kwargs.get("update_fields") is not None and "phone" in kwargs["update_fields"]:
+            kwargs["update_fields"] = set(kwargs["update_fields"]) | {"phone_last10"}
         if not self.client_id:
             self.client_id = f"CL-{uuid.uuid4().hex[:6].upper()}"
         super().save(*args, **kwargs)

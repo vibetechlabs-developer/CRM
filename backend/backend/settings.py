@@ -312,3 +312,9 @@ LOGGING = {
         },
     },
 }
+
+
+# WhatsApp inbox integration. Configure both secrets before enabling delivery.
+WA_INBOX_API_KEY = os.environ.get("WA_INBOX_API_KEY", "")
+WA_WEBHOOK_SECRET = os.environ.get("WA_WEBHOOK_SECRET", "")
+WA_WEBHOOK_URL = os.environ.get("WA_WEBHOOK_URL", "")
