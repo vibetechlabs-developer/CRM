@@ -11,7 +11,7 @@ export type RequestType =
   | "Customer Issue"
   | "Urgent Request";
 export type InsuranceType = "Home Insurance" | "Auto Insurance" | "Life Insurance" | "Business Insurance" | "Health Insurance";
-export type PipelineStage = "Lead/Inquiry" | "Renewal" | "Follow Up" | "Changes" | "Completed" | "Discarded Leads";
+export type PipelineStage = "Lead/Inquiry" | "Renewal" | "Follow Up" | "Changes" | "Cancellation" | "Completed" | "Discarded Leads";
 export type UserRole = "Admin" | "Agent";
 
 export interface Client {
@@ -167,6 +167,8 @@ export const getStatusDisplay = (statusCode: TicketStatusCode): PipelineStage | 
 
 export const getStatusBackendCode = (statusDisplay: PipelineStage | string): TicketStatusCode => {
   switch (statusDisplay) {
+    case "Cancellation":
+      return "LEAD";
     case "Lead/Inquiry":
       return "LEAD";
     case "Renewal":

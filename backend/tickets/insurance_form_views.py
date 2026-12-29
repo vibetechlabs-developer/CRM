@@ -699,7 +699,7 @@ def submit_typed_form(request, form_reason=None):
         elif ticket_type == 'CHANGES':
             initial_status = 'CHANGES'
         elif ticket_type == 'CANCELLATION':
-            initial_status = 'DISCARDED'
+            initial_status = 'LEAD'
 
         renewal_date_raw = _safe_get_text(data, "renewal_date")
         renewal_date = parse_date(renewal_date_raw) if renewal_date_raw else None

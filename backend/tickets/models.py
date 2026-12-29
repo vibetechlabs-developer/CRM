@@ -127,10 +127,6 @@ class Ticket(models.Model):
 
         # Stash pre-save status so the post_save signal can compare.
         self._old_status = old_status
-        # Cancellation tickets are always treated as discarded requests.
-        if self.ticket_type == "CANCELLATION":
-            self.status = "DISCARDED"
-
         # Keep completed tickets terminal unless caller explicitly allows reopen
         # (used only for ADMIN-driven updates).
         allow_completed_reopen = bool(getattr(self, "_allow_completed_reopen", False))

@@ -341,8 +341,8 @@ class TicketViewSet(ModelViewSet):
 
         if ticket.status == "COMPLETED" and new_status != "COMPLETED" and not is_admin:
             return Response({"error": "Completed ticket cannot be moved to another stage."}, status=400)
-        if ticket.ticket_type == "CANCELLATION" and new_status != "DISCARDED":
-            return Response({"error": "Cancellation ticket must stay in Discarded Leads."}, status=400)
+        if ticket.ticket_type == "CANCELLATION" and new_status not in {"LEAD", "FOLLOW_UP", "COMPLETED", "DISCARDED"}:
+            return Response({"error": "Invalid cancellation status."}, status=400)
 
         ticket.status = new_status
         ticket._allow_completed_reopen = is_admin

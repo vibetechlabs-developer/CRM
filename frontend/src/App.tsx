@@ -25,6 +25,7 @@ const Dashboard = lazy(() => import("./pages/Dashboard"));
 const PipelineView = lazy(() => import("./pages/PipelineView"));
 const RenewalPipelineView = lazy(() => import("./pages/RenewalPipelineView"));
 const ChangesPipelineView = lazy(() => import("./pages/ChangesPipelineView"));
+const CancellationPipelineView = lazy(() => import("./pages/CancellationPipelineView"));
 const Clients = lazy(() => import("./pages/Clients"));
 const Tickets = lazy(() => import("./pages/Tickets"));
 const BinderPipeline = lazy(() => import("./pages/BinderPipeline"));
@@ -77,6 +78,7 @@ function ProtectedRoutes() {
             <Route path="/pipeline" element={<PipelineView />} />
             <Route path="/renewal-pipeline" element={<RenewalPipelineView />} />
             <Route path="/changes-pipeline" element={<ChangesPipelineView />} />
+            <Route path="/cancellation-pipeline" element={<CancellationPipelineView />} />
             <Route path="/clients" element={<Clients />} />
             <Route path="/tickets" element={<Tickets />} />
             <Route path="/binder-pipeline" element={<BinderPipeline />} />

@@ -50,8 +50,8 @@ class TicketSerializer(serializers.ModelSerializer):
             next_type = next_type or instance.ticket_type
         if instance and instance.status == "COMPLETED" and next_status and next_status != "COMPLETED" and not is_admin:
             raise serializers.ValidationError({"status": "Completed ticket cannot be moved to another stage."})
-        if next_type == "CANCELLATION" and next_status and next_status != "DISCARDED":
-            raise serializers.ValidationError({"status": "Cancellation ticket must stay in Discarded Leads."})
+        if next_type == "CANCELLATION" and next_status and next_status not in {"LEAD", "FOLLOW_UP", "COMPLETED", "DISCARDED"}:
+            raise serializers.ValidationError({"status": "Invalid cancellation status."})
 
         # Non-admin users must not reassign tickets to other users through raw serializer writes.
         if actor and getattr(actor, "is_authenticated", False) and not is_admin:
